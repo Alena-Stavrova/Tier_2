@@ -1,10 +1,10 @@
 # Russian websites
 import RU_LVH_tier2 as ru_lvh
-#import RU_ERM_tier2 as ru_erm
+import RU_ERM_tier2 as ru_erm
 
 script_modules = {
     'ru': {
-        #'RU_ERM': ru_erm,
+        'RU_ERM': ru_erm,
         'RU_LVH': ru_lvh
     }
 }

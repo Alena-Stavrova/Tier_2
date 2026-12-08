@@ -1133,7 +1133,8 @@ def generate_test_plan(order):
     
     print(f'\nGenerated test plan with {len(plan)} combo(s)')
     print('Tier 2: testing every 3rd-party delivery and payment option at least once')
-    print(f'{len(third_party_deliveries)} 3rd-party deliveries, {len(third_party_payments)} 3rd-party payments')
+    for i, combo in enumerate(plan):
+        print(f"  {i+1}. {combo['delivery']['en_name']} + {combo['payment']['en_name']} + {combo['region']}")
     return plan
     
 def execute_single_order(order):
