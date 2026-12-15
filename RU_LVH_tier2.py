@@ -5,10 +5,6 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support.ui import Select
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import (
-    TimeoutException, WebDriverException,
-    StaleElementReferenceException, ElementClickInterceptedException,
-)
 import time
 import re
 import random
@@ -404,23 +400,19 @@ def choose_address(order):
 
 def choose_tin(order):
     tins = {
+    # Moscow deliveries are never used in T2 (no 3rd party deliveries in Moscow)
     'Moscow': [
         '5029104266', # МПК 
         '7712024477', # МКВЗ
         '5074045358' # Крафтбир
     ],
     'St. Petersburg': [
-        '7810756045', # Пряный хмель
-        '7839064872', # AF Brew
-        '7830001010' # Игристые вина
-    ],
+        '7806610830'
+        ],
     'regions': [
-        '7203556558', # Тюмень БМ-Бир
-        '1659004418', # Казань Красный восток
-        '1000023761', # Петрозаводск Карельское пиво
-        '5406804315', # Новосибирск НПЗ
-        '7451305093'# Челябинск Лаборатория живого пива
-    ] 
+        '1000023761', 
+        '5904381052'
+        ] 
     }
     chosen_region = order.sku['region']
     tins_lib = tins[chosen_region]
@@ -1037,139 +1029,6 @@ def fill_order_form(user_email, test_phone, order):
         take_screenshot("order_form_error")
         return False
 
-
-# ---------- locators (one place to fix them if the site changes) ----------
-COMPANY_TIN_WRAPPER = (By.ID, "bx-select-order-INN")
-COMPANY_TIN_ITEM = (By.CSS_SELECTOR, "#bx-select-order-INN .ts-control .item")
-COMPANY_NAME_LOCATOR = (By.ID, "bx-input-order-COMPANY")
-ADDRESS_ID = "bx-input-order-FULL_ADDRESS_SEARCH_SHIP"
-COMMENT_TEXT = "Алена Авто Тест\nЭтот заказ сделан моими усердными миньонами"
-
-def click_with_js_fallback(element, label="element"):
-    # Real click first (imitates a user). JS click only as a backup.
-    try:
-        element.click()
-    except (ElementClickInterceptedException, WebDriverException) as e:
-        print(f"  Normal click failed on {label} ({type(e).__name__}), using JS click")
-        driver.execute_script("arguments[0].click();", element)
-
-def fill_text_field(locator, value, label, timeout=10, click_first=False):
-    # A universal function for try/except blocks for email, name etc.
-    try:
-        field = WebDriverWait(driver, timeout).until(EC.visibility_of_element_located(locator))
-        if click_first:
-            field.click()
-        field.clear()
-        field.send_keys(value)
-        print(f"{label} field filled")
-        return True
-    except Exception as e:
-        print(f"✗ Error with {label} field: {e}")
-        take_screenshot(f"{label.lower()}_field_error")
-        return False
-
-def fill_comment():
-    # send_keys instead of JS .value = ...: JS sets the value silently,
-    # without firing input/change events, so the site's own scripts may never "see" it.
-    try:
-        field = driver.find_element(By.ID, "bx-input-order-USER_DESCRIPTION")
-        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", field)
-        field.clear()
-        field.send_keys(COMMENT_TEXT)  # "\n" = new line in a textarea
-        print("Comment field filled")
-    except Exception as e:
-        print(f"✗ Comment not filled (non-critical): {e}")
-
-def visible_dropdown_options(_driver=None):
-    # Returns a list of VISIBLE TomSelect options, or False (so WebDriverWait keeps polling).
-    # is_displayed() matters: the page has several TomSelects, only the open one is visible.
-    try:
-        options = [o for o in driver.find_elements(By.CSS_SELECTOR, ".ts-dropdown .option")
-                   if o.is_displayed()]
-    except StaleElementReferenceException:
-        return False
-    return options or False
-
-def wait_for_dropdown_options(timeout=10):
-    try:
-        return WebDriverWait(driver, timeout, poll_frequency=0.3).until(visible_dropdown_options)
-    except TimeoutException:
-        return []
-
-def select_tin_from_dropdown(tin_num):
-    ts_control = WebDriverWait(driver, 10).until(
-        EC.element_to_be_clickable((By.CSS_SELECTOR, "#bx-select-order-INN .ts-control")))
-    ts_control.click()
-
-    # Find the inner input AFTER the click (TomSelect may re-render on focus)
-    tin_input = WebDriverWait(driver, 5).until(
-        lambda d: d.find_element(By.CSS_SELECTOR, "#bx-select-order-INN .ts-control input"))
-    tin_input.send_keys(tin_num)
-
-    # Wait for the actual suggestions 
-    options = wait_for_dropdown_options(timeout=10)
-    if not options:
-        raise Exception(f"No TIN suggestions appeared for {tin_num}")
-
-    # Prefer the option that contains our TIN (matters when a company has branches)
-    chosen = next((o for o in options if tin_num in o.text), options[0])
-    click_with_js_fallback(chosen, "TIN suggestion")
-
-    # Prove the click worked: TomSelect shows the chosen value as a ".item"
-    WebDriverWait(driver, 5).until(lambda d: d.find_elements(*COMPANY_TIN_ITEM))
-    return len(options)
-
-def check_company_name_filled(timeout=10):
-    # Non-fatal until you confirm COMPANY_NAME_LOCATOR is right
-    try:
-        WebDriverWait(driver, timeout).until(
-            lambda d: (d.find_element(*COMPANY_NAME_LOCATOR).get_attribute("value") or "").strip())
-        print("✓ Company name auto-populated")
-        return True
-    except Exception:
-        print("✗ Company name not auto-populated (or COMPANY_NAME_LOCATOR is wrong)")
-        take_screenshot("company_name_not_filled")
-        return False
-
-def get_address_value():
-    # Reads the address in a way that works for <input>, <select> AND TomSelect.
-    # Returns None = element not in DOM, '' = in DOM but empty, 'text' = populated.
-    # Done in JS by ID each time => no stale element problems after Bitrix re-renders.
-    script = """
-        const el = document.getElementById(arguments[0]);
-        if (!el) return null;
-        const root = el.closest('.ts-wrapper')
-                  || (el.parentElement && el.parentElement.querySelector('.ts-wrapper'));
-        if (root) {
-            const items = Array.from(root.querySelectorAll('.ts-control .item'))
-                .map(i => i.textContent.trim()).filter(Boolean);
-            if (items.length) return items.join(' ');
-        }
-        if (el.tagName === 'SELECT') {
-            return Array.from(el.selectedOptions).map(o => o.text.trim()).filter(Boolean).join(' ');
-        }
-        if (!root && 'value' in el) return el.value.trim();
-        return '';
-    """
-    try:
-        return driver.execute_script(script, ADDRESS_ID)
-    except WebDriverException:
-        return None  # page is mid-reload; treat as "not yet"
-
-# TODO continue from here
-def wait_for_address_autofill(timeout=15, poll=1.0):
-    # Returns the address text, or None if nothing stable appeared within `timeout`.
-    # "Stable" = same non-empty value on two consecutive polls.
-    deadline = time.time() + timeout
-    previous = None
-    while time.time() < deadline:
-        current = get_address_value()
-        if current and current == previous:
-            return current
-        previous = current or None
-        time.sleep(poll)
-    return None
-
 def fill_company_order_form(user_email, test_phone, order):
     try:
         print("Filling company order form")
@@ -1527,7 +1386,6 @@ def generate_test_plan(order):
             'is_company': is_company
         })
         used_deliveries.add(delivery['en_name'])
-
    
     
     # Then pair remaining 3rd-party deliveries with any compatible payments
@@ -1789,4 +1647,3 @@ def main_ru_lvh(email, phone, emails=None, order_counter=0):
 
 if __name__ == "__main__":
     main_ru_lvh()
-
