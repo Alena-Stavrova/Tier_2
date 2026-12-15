@@ -410,8 +410,7 @@ def choose_tin(order):
         '7806610830'
         ],
     'regions': [
-        '1000023761', 
-        '5904381052'
+        '1000023761'
         ] 
     }
     chosen_region = order.sku['region']
